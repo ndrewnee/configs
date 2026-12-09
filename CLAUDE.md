@@ -84,6 +84,34 @@ To stop:
    command's own (empty) output.
 3. Only then start the next run.
 
+## Throwaway Docker containers must not leave volumes behind
+
+Images such as `postgres`, `redis:7-alpine` and `rabbitmq` declare a `VOLUME`,
+so every container gets an unnamed volume that outlives it. Removing the
+container with `docker rm` or `docker rm -f` without `-v` leaves that volume
+behind, **even when it was started with `--rm`** (checked on Docker 29). A few
+days of test stands left 29 such volumes and 6 GB of dead Postgres data.
+
+- Start every throwaway container with `--rm` and a name of your own, e.g.
+  `docker run -d --rm --name <task>-pg …`. For Postgres, also keep its data in
+  memory with `--tmpfs /var/lib/postgresql/data`, so no volume is created at
+  all, unless the data is several GB and would not fit in Docker's memory.
+- Stop it with `docker stop <names>`, which lets `--rm` delete it and its
+  volume. When you must remove it directly, use `docker rm -fv <names>`; never
+  `docker rm -f` or `docker rm` alone. `-v` removes only the container's
+  unnamed volumes, never a named one it mounts.
+- In Compose projects you started only for a test, tear down with
+  `docker compose -p <test-project> down -v`.
+- These rules cover only containers and Compose projects the current task
+  started. Never run `docker volume prune`, `docker system prune --volumes`
+  or `docker compose down -v` on a dev stack: they delete named dev volumes
+  such as `waxpeer-back_api-db`, `skinify_skinify-scylla-data` and
+  `skinslink-local_*`.
+- After teardown, check that nothing new is dangling: save
+  `docker volume ls -qf dangling=true | sort` before starting and compare it
+  with the same list afterwards. Remove only the volumes your run added,
+  by ID.
+
 ## Jest: always --forceExit
 
 Jest suites that open DB/Redis/socket connections (every integration run in
