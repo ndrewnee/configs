@@ -140,6 +140,10 @@ test.
 - Do not use Claude in Chrome (`mcp__claude-in-chrome__*`) or the built-in
   browser pane (`mcp__Claude_Browser__*`) unless I name one of them in the
   request.
+- Close every tab you opened before ending the turn. After a script timeout or
+  error, close it in a second call: playwriter aborts the script's own
+  `page.close()`. Leave a tab open only when I need to sign in there, and close
+  it once I have. Never close tabs you did not open.
 
 ## Check the performance of every new or changed SQL query
 
