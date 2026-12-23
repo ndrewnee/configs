@@ -65,9 +65,20 @@ Before starting or stopping a Go app or any long-running process, use the `local
 
 Start every throwaway container with `--rm` and a name of your own, and stop it with `docker stop`; never `docker rm -f` without `-v`, never prune volumes on a dev stack. Details and the dangling-volume check: the `throwaway-docker` skill.
 
-## Jest: always --forceExit
+## Heavy commands: one at a time on this Mac
 
-Always run jest with `--forceExit` (plus `--runInBand` for integration), redirect to a log file and read the `Tests:` line. Details: `~/.claude/rules/jest.md`.
+Several sessions share this Mac (12 cores, 24 GB), and their heavy commands together make it unusable. Every heavy command, in any repo, goes through one shared lock that waits for the other sessions: `lockf -k /tmp/jest.lock <command>` (the file keeps its old jest name).
+
+- Heavy: jest, vitest, `tsc`, `svelte-check`, eslint and golangci-lint over a whole project, production builds (`next build`, `vite build`, `cargo build`, `docker build`, release scripts), `go test`/`go build`/`go vet` on `./...`, `npm ci`/`npm install`, copying `node_modules`, ffmpeg renders. Anything else that takes several cores or over 1 GB counts too.
+- Never wrap a process that does not exit (dev servers, watchers, services): it would hold the lock forever.
+- Never start two heavy commands in parallel, even independent ones. This wins over any general advice to run slow checks at once.
+- Wrap only the outermost command: a nested `lockf` on the same file waits for itself forever. For a pipeline or a chain: `lockf -k /tmp/jest.lock sh -c '…'`.
+- A render started by a local test server cannot be wrapped itself: hold the lock with the script that triggers it and waits for the result. The office server in `~/clipper-lan` is live and exempt.
+- The wait can outlast the Bash timeout, so use `run_in_background`. No output means queued, not hung: `pgrep -fl 'lockf -k'` shows the holder and the queue. Never kill another session's command or delete the lock file to get ahead.
+
+## Jest: always --forceExit, 3 workers, one run at a time
+
+Always run jest with `--forceExit` and `--maxWorkers=3` (`--runInBand` instead for integration), redirect to a log file and read the `Tests:` line. Every run goes through the shared lock (see above): `lockf -k /tmp/jest.lock npx jest …`. Details: `~/.claude/rules/jest.md`.
 
 ## No Artifacts
 
