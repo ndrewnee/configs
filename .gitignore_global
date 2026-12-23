@@ -3,3 +3,5 @@ xerogolang/
 CLAUDE.local.md
 .claude/settings.local.json
 .DS_Store
+
+**/.claude/settings.local.json
