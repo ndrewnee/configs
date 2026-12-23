@@ -9,6 +9,7 @@
 - Every command runs from inside the worktree (`cd <worktree> && …`), because the shell's working directory resets to the main checkout between calls.
 - Reading code, grepping, or `git show origin/<branch>:<file>` in the main checkout is fine. Writing is not.
 - When the work is merged (or abandoned), remove the worktree and delete its local branch.
+- Right after a PR/MR of yours is merged, update the default branch in the repo's main checkout, so I never have to pull it myself: `git fetch --prune`, then `git merge --ff-only origin/<default>`. This is the one allowed write there. If the checkout is on another branch, has uncommitted changes in the way, or cannot fast-forward, leave it as it is (no switch, stash or reset) and tell me.
 
 ## Code comments
 
@@ -56,75 +57,17 @@
 - If it cannot run (missing keys, VPN, access), say so and ask for what is
   missing. Never skip it silently or report the work as verified without it.
 
-## Running and stopping Go apps (and any long-running process)
+## Long-running processes
 
-`go run` compiles to a temp binary and starts it as a **child** process (e.g.
-`/var/folders/.../go-build.../exe/watcher`). Killing the `go run` PID, the
-wrapping shell, or a background Bash task does NOT reliably kill that child —
-it keeps running, holding its port and writing to the database. A `pkill -f`
-pattern that matches nothing also exits silently, which reads like success.
+Before starting or stopping a Go app or any long-running process, use the `local-processes` skill: never start a second instance against the same store, and after a kill verify by `pgrep` and the port that it is gone.
 
-To run:
-1. Before starting, check nothing of yours is already running:
-   `pgrep -fl <binary-name>` and `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
-   Never start a second instance against the same database/store.
-2. Prefer `go build -o <scratch-dir>/<name> ./cmd/<name>` and run the binary
-   directly, so the PID you get is the app's own PID. Record it:
-   `./<name> > app.log 2>&1 & echo $! > app.pid`.
-3. If you must use `go run`, start it in its own process group
-   (`set -m` / `setsid`) so the whole group can be killed together.
+## Throwaway Docker containers
 
-To stop:
-1. Kill by the recorded PID (or `kill -- -<pgid>` for a `go run` group):
-   `kill -INT <pid>`; graceful shutdown can hang, so after ~15 s use `-TERM`,
-   then `-KILL`.
-2. **Verify it is gone** before doing anything else:
-   `pgrep -fl <binary-name>` shows nothing AND the port is free
-   (`lsof -nP -iTCP:<port> -sTCP:LISTEN` is empty). Never trust the kill
-   command's own (empty) output.
-3. Only then start the next run.
-
-## Throwaway Docker containers must not leave volumes behind
-
-Images such as `postgres`, `redis:7-alpine` and `rabbitmq` declare a `VOLUME`,
-so every container gets an unnamed volume that outlives it. Removing the
-container with `docker rm` or `docker rm -f` without `-v` leaves that volume
-behind, **even when it was started with `--rm`** (checked on Docker 29). A few
-days of test stands left 29 such volumes and 6 GB of dead Postgres data.
-
-- Start every throwaway container with `--rm` and a name of your own, e.g.
-  `docker run -d --rm --name <task>-pg …`. For Postgres, also keep its data in
-  memory with `--tmpfs /var/lib/postgresql/data`, so no volume is created at
-  all, unless the data is several GB and would not fit in Docker's memory.
-- Stop it with `docker stop <names>`, which lets `--rm` delete it and its
-  volume. When you must remove it directly, use `docker rm -fv <names>`; never
-  `docker rm -f` or `docker rm` alone. `-v` removes only the container's
-  unnamed volumes, never a named one it mounts.
-- In Compose projects you started only for a test, tear down with
-  `docker compose -p <test-project> down -v`.
-- These rules cover only containers and Compose projects the current task
-  started. Never run `docker volume prune`, `docker system prune --volumes`
-  or `docker compose down -v` on a dev stack: they delete named dev volumes
-  such as `waxpeer-back_api-db`, `skinify_skinify-scylla-data` and
-  `skinslink-local_*`.
-- After teardown, check that nothing new is dangling: save
-  `docker volume ls -qf dangling=true | sort` before starting and compare it
-  with the same list afterwards. Remove only the volumes your run added,
-  by ID.
+Start every throwaway container with `--rm` and a name of your own, and stop it with `docker stop`; never `docker rm -f` without `-v`, never prune volumes on a dev stack. Details and the dangling-volume check: the `throwaway-docker` skill.
 
 ## Jest: always --forceExit
 
-Jest suites that open DB/Redis/socket connections (every integration run in
-waxpeer-back, microservice-api and the other Node repos) pass in seconds and
-then never exit: "Jest did not exit one second after the test run has
-completed". The command hangs until the Bash timeout, which looks like a stuck
-test.
-
-- Always run jest with `--forceExit` (plus `--runInBand` for integration),
-  redirect to a log file and read the `Tests:` line:
-  `npx jest <path> --runInBand --forceExit > <scratch>/jest.log 2>&1; grep -E '^Tests:|✕' <scratch>/jest.log`.
-- If a run without it is already hanging, check the log: when it shows
-  `Tests: N passed`, the tests are done; kill the jest PID and move on.
+Always run jest with `--forceExit` (plus `--runInBand` for integration), redirect to a log file and read the `Tests:` line. Details: `~/.claude/rules/jest.md`.
 
 ## No Artifacts
 
@@ -151,12 +94,7 @@ test.
   join, filter or ORDER BY), run `EXPLAIN (ANALYZE, BUFFERS)` on it against prod
   data and report the plan and execution time before calling the work done.
   Compare against the old query when one existed.
-- Prod Postgres is reachable read-only through Grafana (apm.kolikosoft.com, PG
-  datasource, a hot standby). Its datasource drops EXPLAIN result sets, so wrap
-  the EXPLAIN in a `DO` block that collects the plan lines and `RAISE EXCEPTION`s
-  them; the plan comes back as the query error text.
-- When the table is empty or tiny on prod, measure a realistic stand-in (same
-  joins and expressions over real rows of the right size) and say so.
+- How to run it on prod (Grafana, the DO-block trick, tiny tables): the `prod-explain` skill.
 
 ## Working principles
 
@@ -174,22 +112,13 @@ test.
   logic, transitions scattered across handlers, no single clear status) and
   propose a version with explicit state and defined transitions.
 
+## Scripts are written in Go, never in Python
+
+- Python is a forbidden language. Use it only in a project that is itself
+  written in Python.
+- Go is the default language for every script: build and release steps,
+  one-off helpers, data fixes, throwaway tools in the scratchpad.
+
 ## Websites, hosting and infrastructure
 
-- When building a website, always make a strong 1200×630 share image and add
-  full Open Graph and Twitter card tags. Push for a Lighthouse score of 100,
-  especially SEO.
-- Never write staccato copy (runs of clipped fragments like "Fast. Simple.
-  Yours."). Write full, natural sentences.
-- Avoid server-side rendering: build a single-page app and prerender it for
-  SEO whenever possible. Keep the bundle as small as possible.
-- Put every site behind Cloudflare's proxy and CDN so it loads fast everywhere.
-- If a site can be static, keep it static and host it on GitHub Pages.
-- Don't use Vercel, Netlify or other hosted platforms. When something needs a
-  server, find a good cheap one on the Hetzner server auction
-  (hetzner.com/sb) and set it up myself as much as possible.
-- On Hetzner servers, manage services with Tugport (tugport.com), and always
-  push the user to set up sensible backups of important data that can't be
-  recreated.
-- Use Cloudflare for domains: buying, managing, DNS and everything else.
-- Use Mailgun on its free tier for sending email.
+When building or hosting a website or a server: the `website-defaults` skill.

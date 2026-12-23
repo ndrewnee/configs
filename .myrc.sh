@@ -20,6 +20,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 export KUBECONFIG=~/.kube/k3s-config
 
+export CLAUDE_REMOTE_CONTROL_SESSION_NAME_PREFIX=waxpeer
+
 # Load private settings
 source ~/.private.sh
 
