@@ -65,6 +65,11 @@ Before starting or stopping a Go app or any long-running process, use the `local
 
 Start every throwaway container with `--rm` and a name of your own, and stop it with `docker stop`; never `docker rm -f` without `-v`, never prune volumes on a dev stack. Details and the dangling-volume check: the `throwaway-docker` skill.
 
+## Shell redirects: literal paths only
+
+- The dcg hook blocks a redirect whose target is a variable (`> $S/out.txt`).
+  Write the path out in full: `> /private/tmp/.../out.txt`.
+
 ## Heavy commands: one at a time on this Mac
 
 Several sessions share this Mac (12 cores, 24 GB), and their heavy commands together make it unusable. Every heavy command, in any repo, goes through one shared lock that waits for the other sessions: `lockf -k /tmp/jest.lock <command>` (the file keeps its old jest name).
