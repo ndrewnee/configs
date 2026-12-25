@@ -91,6 +91,9 @@ Always run jest with `--forceExit` and `--maxWorkers=3` (`--runInBand` instead f
   reports, write-ups or anything meant for other people. Do not offer one either.
 - When a document is asked for, write a Markdown file and send it. Use another
   format only when asked for it by name.
+- When a page or small app needs a backend (saved data, forms, sharing with
+  people outside), propose Cloudflare Workers with D1/R2 through the `cf` CLI
+  instead. Build and check it locally first; deploy only after my yes.
 
 ## Browser automation
 
