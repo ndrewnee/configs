@@ -57,6 +57,28 @@
 - If it cannot run (missing keys, VPN, access), say so and ask for what is
   missing. Never skip it silently or report the work as verified without it.
 
+## After a merge, see it through to prod yourself
+
+- A merge I asked for is not the end of the task. Without waiting for me to
+  write "deployed", in the same session:
+  1. Wait for the deploy pipeline of the merge commit with a background command
+     that exits by itself (`gh run watch <id> --exit-status`, or `glab ci status`
+     in a loop with a limit). Never end the turn with "tell me when it is
+     deployed" when the deploy can be read from here.
+  2. Check that prod really runs that commit or a later one that contains it.
+     A green pipeline only means the image was built and the tag was pushed.
+  3. Check the change itself on prod, read-only: the behaviour it was made for,
+     plus new errors and restarts of the service.
+  4. Move the task to Done, if it has one and nothing else in it is open: no
+     other unmerged PR, no manual step, no check that needs days of data.
+     Otherwise leave it and say what is still open.
+- Then report once: what is live, how it was checked, what could not be checked.
+- If the pipeline fails, or prod does not have the commit 30 minutes after the
+  merge, stop waiting and tell me. No rollback, revert or second merge without
+  my yes.
+- When someone else merges or deploys, start from step 1 as soon as the merge is
+  known. Merging itself still needs my yes every time.
+
 ## Long-running processes
 
 Before starting or stopping a Go app or any long-running process, use the `local-processes` skill: never start a second instance against the same store, and after a kill verify by `pgrep` and the port that it is gone.
